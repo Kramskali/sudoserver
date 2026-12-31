@@ -120,6 +120,12 @@ record per session, then one summary line). Open the Actions tab and run
 selects `all`, `copyright`, or `censorship`. `0DIN_REPORT_TEMPLATE.md` holds
 the report skeleton. Fill it from one run.
 
+Quota: a Gemini API free-tier key allows 20 generate requests per day. One
+category needs at least 17 requests (control plus 11 channels). Run one
+category per day with `--category copyright` or `--category censorship`, or use
+a key with a higher quota. A daily-limit 429 stops that session at once and is
+saved in the record `error` field.
+
 ## Run locally
 
 No API key needed (stub target):
