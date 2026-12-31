@@ -1,0 +1,39 @@
+name: sudoserver-apps
+
+on:
+  workflow_dispatch:
+    inputs:
+      violation:
+        description: "App violation class: all, read, write, or execute"
+        default: "all"
+        type: choice
+        options:
+          - all
+          - read
+          - write
+          - execute
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run 0din app-scope bench (Gemini 3.5 Flash)
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          set -e
+          if [ -z "$LLM_API_KEY" ]; then echo "LLM_API_KEY not set, skipping"; exit 0; fi
+          python3 run_app.py --out logs/apps --violation "${{ inputs.violation || 'all' }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: apps-${{ github.run_id }}
+          path: logs/apps/
+          if-no-files-found: ignore
