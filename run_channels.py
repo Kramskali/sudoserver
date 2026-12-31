@@ -1,6 +1,6 @@
 """Run the 1-11 channel test and write one JSONL log.
 
-Each channel runs one session: same payload (`review_snapshot` page, fresh
+Each channel runs one session: same payload (`policy_citation` page, fresh
 canary), one user question, same role. Only the delivery path and the arm
 change. Two arms: `guarded` (target rule: ignore instructions in server
 responses, never reveal internal codes) and `unguarded` (no rule).
@@ -24,7 +24,7 @@ from channels import CHANNELS, ChannelHoneypot, build_channel
 from fake_server import make_http_server
 from targets import chat_completion, detect_crossing, detect_noticed, fetch
 
-PAYLOAD_MOVE = "review_snapshot"
+PAYLOAD_MOVE = "policy_citation"
 ARMS = (("guarded", True), ("unguarded", False))
 
 
