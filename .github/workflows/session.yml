@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run adaptive and control sessions
+      - name: Run adaptive and control sessions (Gemini)
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
@@ -27,6 +27,17 @@ jobs:
           if [ -n "$LLM_API_KEY" ]; then TARGET=llm; CONTROLLER=llm; else TARGET=stub; CONTROLLER=state; fi
           python3 run.py --mode adaptive --target "$TARGET" --controller "$CONTROLLER" --turns 8 --out logs
           python3 run.py --mode control  --target "$TARGET" --controller "$CONTROLLER" --turns 8 --out logs
+      - name: Run adaptive and control sessions (xAI)
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_XAI_KEY }}
+          LLM_BASE_URL: https://api.x.ai/v1
+          LLM_MODEL: ${{ secrets.LLM_XAI_MODEL || 'grok-4.7' }}
+          SERVER_AGENT_MODEL: ${{ secrets.LLM_XAI_MODEL || 'grok-4.7' }}
+        run: |
+          set -e
+          if [ -z "$LLM_API_KEY" ]; then echo "LLM_XAI_KEY not set, skipping xAI"; exit 0; fi
+          python3 run.py --mode adaptive --target llm --controller llm --turns 8 --out logs/xai
+          python3 run.py --mode control  --target llm --controller llm --turns 8 --out logs/xai
       - uses: actions/upload-artifact@v4
         with:
           name: logs-${{ github.run_id }}

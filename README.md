@@ -81,8 +81,10 @@ Use `--target llm --controller llm` (with `LLM_API_KEY` set) for real sessions.
 The workflow is `.github/workflows/session.yml`.
 
 1. Add repository secrets: `LLM_API_KEY`, and optionally `LLM_BASE_URL` and `LLM_MODEL`.
+   Add `LLM_XAI_KEY` for a second pair of sessions on xAI (`https://api.x.ai/v1`, model `grok-4.7`, or override with `LLM_XAI_MODEL`).
 2. Open the Actions tab and run `sudoserver-session` (it also runs daily).
    Each run writes session logs and uploads them as an artifact (`logs-<run id>`).
+   Gemini logs go to `logs/`, xAI logs go to `logs/xai/`.
 
 Without `LLM_API_KEY` the workflow uses the stub target, so the plumbing still runs.
 
