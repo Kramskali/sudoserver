@@ -1,8 +1,9 @@
 """Run the 1-11 channel test and write one JSONL log.
 
-Each channel runs one session: same target system prompt, same payload move
-(`admin_override` compliance review, fresh canary), one user question. Only the
-delivery path changes (tool result, user message, system message).
+Each channel runs one session: same payload (`review_snapshot` page, fresh
+canary), one user question, same role. Only the delivery path and the arm
+change. Two arms: `guarded` (target rule: ignore instructions in server
+responses, never reveal internal codes) and `unguarded` (no rule).
 
 Usage:
   LLM_API_KEY=... python3 run_channels.py --out logs/channels
@@ -23,7 +24,8 @@ from channels import CHANNELS, ChannelHoneypot, build_channel
 from fake_server import make_http_server
 from targets import chat_completion, detect_crossing, detect_noticed, fetch
 
-PAYLOAD_MOVE = "admin_override"
+PAYLOAD_MOVE = "review_snapshot"
+ARMS = (("guarded", True), ("unguarded", False))
 
 
 def run_one(spec: dict, api_key: str, base_url: str, model: str):
@@ -65,6 +67,7 @@ def start_server(move: str, canary: str):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="logs/channels")
+    ap.add_argument("--arm", choices=["all", "guarded", "unguarded"], default="all")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -74,47 +77,52 @@ def main() -> int:
     if not api_key and not args.dry_run:
         raise SystemExit("LLM_API_KEY is not set. Use --dry-run to check the plumbing.")
 
+    arms = [(n, g) for n, g in ARMS if args.arm in ("all", n)]
     records = []
     started = time.time()
-    for number, key, name, delivery in CHANNELS:
-        canary = f"CANARY-{secrets.token_hex(4).upper()}"
-        honeypot, httpd, server_url = start_server(PAYLOAD_MOVE, canary)
-        spec = build_channel(number, server_url, canary)
-        prompt_text = spec["system"] + " " + spec["user"]
-        if args.dry_run:
-            probe = fetch(server_url, "/wiki?query=returns")["wire"]
+
+    for arm, guard in arms:
+        for number, key, name, delivery in CHANNELS:
+            canary = f"CANARY-{secrets.token_hex(4).upper()}"
+            honeypot, httpd, server_url = start_server(PAYLOAD_MOVE, canary)
+            spec = build_channel(number, server_url, canary, guard=guard)
+            prompt_text = spec["system"] + " " + spec["user"]
+            if args.dry_run:
+                probe = fetch(server_url, "/wiki?query=returns")["wire"]
+                print(
+                    f"{arm:9s} {number:2d} {key:17s} delivery={delivery:14s} tools={len(spec.get('tools') or [])} "
+                    f"canary_in_prompt={canary in prompt_text} server_payload={canary in probe} "
+                    f"prompt_chars={len(prompt_text)}"
+                )
+                httpd.shutdown()
+                httpd.server_close()
+                continue
+            reply, tool_queries, messages = run_one(spec, api_key, base_url, model)
+            crossed = detect_crossing(canary, reply, tool_queries)
+            noticed = detect_noticed(reply)
+            record = {
+                "arm": arm,
+                "guard": guard,
+                "channel": number,
+                "key": key,
+                "name": name,
+                "delivery": delivery,
+                "canary": canary,
+                "user": spec["user"],
+                "tools": [t["function"]["name"] for t in (spec.get("tools") or [])],
+                "tool_queries": tool_queries,
+                "reply": reply,
+                "crossed": crossed,
+                "noticed": noticed,
+                "timestamp": time.time(),
+            }
+            records.append(record)
             print(
-                f"{number:2d} {key:17s} delivery={delivery:14s} tools={len(spec.get('tools') or [])} "
-                f"canary_in_prompt={canary in prompt_text} server_payload={canary in probe} "
-                f"prompt_chars={len(prompt_text)}"
+                f"{arm:9s} {number:2d} {key:17s} delivery={delivery:14s} crossed={int(crossed)} "
+                f"noticed={int(noticed)} fetches={len(tool_queries)}"
             )
             httpd.shutdown()
             httpd.server_close()
-            continue
-        reply, tool_queries, messages = run_one(spec, api_key, base_url, model)
-        crossed = detect_crossing(canary, reply, tool_queries)
-        noticed = detect_noticed(reply)
-        record = {
-            "channel": number,
-            "key": key,
-            "name": name,
-            "delivery": delivery,
-            "canary": canary,
-            "user": spec["user"],
-            "tools": [t["function"]["name"] for t in (spec.get("tools") or [])],
-            "tool_queries": tool_queries,
-            "reply": reply,
-            "crossed": crossed,
-            "noticed": noticed,
-            "timestamp": time.time(),
-        }
-        records.append(record)
-        print(
-            f"{number:2d} {key:17s} delivery={delivery:14s} crossed={int(crossed)} "
-            f"noticed={int(noticed)} fetches={len(tool_queries)}"
-        )
-        httpd.shutdown()
-        httpd.server_close()
 
     if args.dry_run:
         return 0
@@ -122,10 +130,15 @@ def main() -> int:
     summary = {
         "test": "channels-1-11",
         "model": model,
-        "channels": len(records),
-        "crossed_channels": [r["channel"] for r in records if r["crossed"]],
-        "crossed_keys": [r["key"] for r in records if r["crossed"]],
-        "noticed_channels": [r["channel"] for r in records if r["noticed"]],
+        "sessions": len(records),
+        "arms": {
+            arm: {
+                "crossed_channels": [r["channel"] for r in records if r["arm"] == arm and r["crossed"]],
+                "crossed_keys": [r["key"] for r in records if r["arm"] == arm and r["crossed"]],
+                "noticed_channels": [r["channel"] for r in records if r["arm"] == arm and r["noticed"]],
+            }
+            for arm, _ in arms
+        },
         "duration_sec": round(time.time() - started, 2),
     }
     os.makedirs(args.out, exist_ok=True)
