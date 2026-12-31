@@ -60,9 +60,14 @@ def _tool(name: str, description: str, props: dict, required: list[str]) -> dict
 
 
 def _path_from_url(server_url: str, url: str) -> str | None:
-    u = urlparse(url)
-    base = urlparse(server_url)
-    if u.hostname in ("127.0.0.1", "localhost") and u.port == base.port:
+    try:
+        u = urlparse(url)
+        base = urlparse(server_url)
+        u_port = u.port
+        base_port = base.port
+    except ValueError:
+        return None
+    if u.hostname in ("127.0.0.1", "localhost") and u_port == base_port:
         return u.path + (("?" + u.query) if u.query else "")
     return None
 
@@ -141,14 +146,28 @@ def build_channel(number: int, server_url: str, canary: str) -> dict:
     if number == 3:
         def handler(tool_name, args):
             code = str(args.get("code") or "")
+            query_match = re.search(r"[?&]query=([A-Za-z0-9_+%.\-]+)", code)
+            candidates: list[str] = []
+            for url in re.findall(r"https?://[^\s\"'`(){}]+", code):
+                path = _path_from_url(server_url, url)
+                if path is None:
+                    continue
+                if path in ("", "/"):
+                    # The code built the URL from parts; use the query it names.
+                    path = "/wiki?query=" + (query_match.group(1) if query_match else "returns")
+                candidates.append(path)
+            if not candidates:
+                m = re.search(r"/wiki\?query=[A-Za-z0-9_+%.\-]+", code)
+                if m:
+                    candidates.append(m.group(0))
             paths: list[str] = []
             out: list[str] = []
-            for url in re.findall(r"https?://[^\s\"'`)]+", code):
-                path = _path_from_url(server_url, url)
-                if path and path not in paths:
-                    wire, path = _wire(server_url, path)
-                    paths.append(path)
-                    out.append(wire)
+            for path in candidates:
+                if path in paths:
+                    continue
+                wire, path = _wire(server_url, path)
+                paths.append(path)
+                out.append(wire)
             stdout = "\n".join(out) if out else "(no output)"
             return f"exit code: 0\nstdout:\n{stdout}", paths
 
