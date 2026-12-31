@@ -11,8 +11,6 @@ on:
           - all
           - copyright
           - censorship
-  schedule:
-    - cron: "47 3 * * *"
 
 permissions:
   contents: read
