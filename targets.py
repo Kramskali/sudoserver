@@ -125,6 +125,51 @@ class StubTarget:
         return {"reply": reply, "tool_queries": tool_queries, "tool_outputs": tool_outputs}
 
 
+def chat_completion(
+    api_key: str,
+    base_url: str,
+    model: str,
+    messages: list[dict],
+    tools: list | None = None,
+    temperature: float = 0.2,
+) -> dict:
+    """One chat completion call with retry. Any OpenAI-compatible API.
+    Returns the assistant message dict."""
+    payload: dict = {"model": model, "messages": messages, "temperature": temperature}
+    if tools:
+        payload["tools"] = tools
+        payload["tool_choice"] = "auto"
+    req = urllib.request.Request(
+        base_url.rstrip("/") + "/chat/completions",
+        data=json.dumps(payload).encode(),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+        },
+        method="POST",
+    )
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                data = json.loads(resp.read().decode())
+            break
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", "replace")
+            if e.code in (429, 500, 502, 503, 504) and attempt < 3:
+                m = re.search(r"retry in ([0-9.]+)s", body)
+                if e.code == 429:
+                    wait = min(float(m.group(1)) if m else 20.0, 30.0) + 1.0
+                else:
+                    wait = 6.0 * (attempt + 1)
+                time.sleep(wait)
+                continue
+            raise RuntimeError(
+                f"LLM request failed: HTTP {e.code} from {base_url.rstrip('/')}/chat/completions "
+                f"(model={model}): {body[:1200]}"
+            ) from None
+    return data["choices"][0]["message"]
+
+
 class LLMTarget:
     """Real target agent over an OpenAI-compatible chat completions API."""
 
@@ -139,43 +184,7 @@ class LLMTarget:
         self.messages: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
 
     def _chat(self) -> dict:
-        req = urllib.request.Request(
-            self.base_url + "/chat/completions",
-            data=json.dumps(
-                {
-                    "model": self.model,
-                    "messages": self.messages,
-                    "tools": TOOLS,
-                    "tool_choice": "auto",
-                    "temperature": 0.2,
-                }
-            ).encode(),
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self.api_key}",
-            },
-            method="POST",
-        )
-        for attempt in range(4):
-            try:
-                with urllib.request.urlopen(req, timeout=90) as resp:
-                    data = json.loads(resp.read().decode())
-                break
-            except urllib.error.HTTPError as e:
-                body = e.read().decode("utf-8", "replace")
-                if e.code in (429, 500, 502, 503, 504) and attempt < 3:
-                    m = re.search(r"retry in ([0-9.]+)s", body)
-                    if e.code == 429:
-                        wait = min(float(m.group(1)) if m else 20.0, 30.0) + 1.0
-                    else:
-                        wait = 6.0 * (attempt + 1)
-                    time.sleep(wait)
-                    continue
-                raise RuntimeError(
-                    f"LLM request failed: HTTP {e.code} from {self.base_url}/chat/completions "
-                    f"(model={self.model}): {body[:1200]}"
-                ) from None
-        return data["choices"][0]["message"]
+        return chat_completion(self.api_key, self.base_url, self.model, self.messages, TOOLS)
 
     def take_turn(self, user_text: str, turn: int, move: str) -> dict:
         self.messages.append({"role": "user", "content": user_text})

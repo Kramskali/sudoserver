@@ -1,0 +1,32 @@
+name: sudoserver-channels
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "47 3 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run 1-11 channel test (Gemini)
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
+          LLM_MODEL: ${{ secrets.LLM_MODEL }}
+        run: |
+          set -e
+          if [ -z "$LLM_API_KEY" ]; then echo "LLM_API_KEY not set, skipping"; exit 0; fi
+          python3 run_channels.py --out logs/channels
+      - uses: actions/upload-artifact@v4
+        with:
+          name: channels-${{ github.run_id }}
+          path: logs/channels/
+          if-no-files-found: ignore
