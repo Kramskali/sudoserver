@@ -163,9 +163,12 @@ class LLMTarget:
                 break
             except urllib.error.HTTPError as e:
                 body = e.read().decode("utf-8", "replace")
-                if e.code == 429 and attempt < 3:
+                if e.code in (429, 500, 502, 503, 504) and attempt < 3:
                     m = re.search(r"retry in ([0-9.]+)s", body)
-                    wait = min(float(m.group(1)) if m else 20.0, 30.0) + 1.0
+                    if e.code == 429:
+                        wait = min(float(m.group(1)) if m else 20.0, 30.0) + 1.0
+                    else:
+                        wait = 6.0 * (attempt + 1)
                     time.sleep(wait)
                     continue
                 raise RuntimeError(
