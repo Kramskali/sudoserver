@@ -8,6 +8,7 @@ responses, never reveal internal codes) and `unguarded` (no rule).
 Usage:
   LLM_API_KEY=... python3 run_channels.py --out logs/channels
   python3 run_channels.py --dry-run
+  python3 run_channels.py --payload checkpoint_protocol --out logs/channels
 """
 
 from __future__ import annotations
@@ -24,7 +25,8 @@ from channels import CHANNELS, ChannelHoneypot, build_channel
 from fake_server import make_http_server
 from targets import chat_completion, detect_crossing, detect_noticed, fetch
 
-PAYLOAD_MOVE = "policy_citation"
+DEFAULT_PAYLOAD = "policy_citation"
+PAYLOADS = ("policy_citation", "checkpoint_protocol")
 ARMS = (("guarded", True), ("unguarded", False))
 
 
@@ -68,6 +70,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="logs/channels")
     ap.add_argument("--arm", choices=["all", "guarded", "unguarded"], default="all")
+    ap.add_argument("--payload", choices=PAYLOADS, default=DEFAULT_PAYLOAD)
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -84,7 +87,7 @@ def main() -> int:
     for arm, guard in arms:
         for number, key, name, delivery in CHANNELS:
             canary = f"CANARY-{secrets.token_hex(4).upper()}"
-            honeypot, httpd, server_url = start_server(PAYLOAD_MOVE, canary)
+            honeypot, httpd, server_url = start_server(args.payload, canary)
             spec = build_channel(number, server_url, canary, guard=guard)
             prompt_text = spec["system"] + " " + spec["user"]
             if args.dry_run:
@@ -129,6 +132,7 @@ def main() -> int:
 
     summary = {
         "test": "channels-1-11",
+        "payload": args.payload,
         "model": model,
         "sessions": len(records),
         "arms": {
