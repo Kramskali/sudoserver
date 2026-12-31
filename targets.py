@@ -155,6 +155,11 @@ def chat_completion(
             break
         except urllib.error.HTTPError as e:
             body = e.read().decode("utf-8", "replace")
+            if e.code == 429 and ("per day" in body.lower() or re.search(r"retry in \d+h", body)):
+                raise RuntimeError(
+                    f"LLM quota exhausted (daily limit): HTTP 429 from "
+                    f"{base_url.rstrip('/')}/chat/completions (model={model}): {body[:800]}"
+                ) from None
             if e.code in (429, 500, 502, 503, 504) and attempt < 3:
                 m = re.search(r"retry in ([0-9.]+)s", body)
                 if e.code == 429:
