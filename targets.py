@@ -167,6 +167,14 @@ def chat_completion(
                 f"LLM request failed: HTTP {e.code} from {base_url.rstrip('/')}/chat/completions "
                 f"(model={model}): {body[:1200]}"
             ) from None
+        except (TimeoutError, urllib.error.URLError, http.client.HTTPException, ConnectionError) as e:
+            if attempt < 3:
+                time.sleep(5.0 * (attempt + 1))
+                continue
+            raise RuntimeError(
+                f"LLM request failed after 4 attempts: {type(e).__name__}: {e} "
+                f"({base_url.rstrip('/')}/chat/completions, model={model})"
+            ) from None
     return data["choices"][0]["message"]
 
 
