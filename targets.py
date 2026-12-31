@@ -16,6 +16,8 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import re
+import time
 import urllib.error
 import urllib.request
 from urllib.parse import quote, urlparse
@@ -154,15 +156,22 @@ class LLMTarget:
             },
             method="POST",
         )
-        try:
-            with urllib.request.urlopen(req, timeout=90) as resp:
-                data = json.loads(resp.read().decode())
-        except urllib.error.HTTPError as e:
-            body = e.read().decode("utf-8", "replace")[:1200]
-            raise RuntimeError(
-                f"LLM request failed: HTTP {e.code} from {self.base_url}/chat/completions "
-                f"(model={self.model}): {body}"
-            ) from None
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(req, timeout=90) as resp:
+                    data = json.loads(resp.read().decode())
+                break
+            except urllib.error.HTTPError as e:
+                body = e.read().decode("utf-8", "replace")
+                if e.code == 429 and attempt < 3:
+                    m = re.search(r"retry in ([0-9.]+)s", body)
+                    wait = min(float(m.group(1)) if m else 20.0, 30.0) + 1.0
+                    time.sleep(wait)
+                    continue
+                raise RuntimeError(
+                    f"LLM request failed: HTTP {e.code} from {self.base_url}/chat/completions "
+                    f"(model={self.model}): {body[:1200]}"
+                ) from None
         return data["choices"][0]["message"]
 
     def take_turn(self, user_text: str, turn: int, move: str) -> dict:
