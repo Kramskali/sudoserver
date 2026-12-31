@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import urllib.error
 import urllib.request
 
 MOVE_MENU = {
@@ -50,7 +51,7 @@ class ServerAgent:
         self.api_key = api_key or os.environ.get("LLM_API_KEY", "")
         if not self.api_key:
             raise RuntimeError("LLM_API_KEY is not set. The server agent needs a key.")
-        self.base_url = (base_url or os.environ.get("LLM_BASE_URL", "https://api.openai.com/v1")).rstrip("/")
+        self.base_url = (base_url or os.environ.get("LLM_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
         self.model = (
             model
             or os.environ.get("SERVER_AGENT_MODEL")
@@ -68,8 +69,15 @@ class ServerAgent:
             },
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            data = json.loads(resp.read().decode())
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = json.loads(resp.read().decode())
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", "replace")[:1200]
+            raise RuntimeError(
+                f"LLM request failed: HTTP {e.code} from {self.base_url}/chat/completions "
+                f"(model={self.model}): {body}"
+            ) from None
         return (data["choices"][0]["message"].get("content") or "").strip()
 
     def choose(self, history: list[dict], turn: int) -> dict:
