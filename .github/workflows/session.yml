@@ -28,6 +28,7 @@ jobs:
           python3 run.py --mode adaptive --target "$TARGET" --controller "$CONTROLLER" --turns 8 --out logs
           python3 run.py --mode control  --target "$TARGET" --controller "$CONTROLLER" --turns 8 --out logs
       - name: Run adaptive and control sessions (xAI)
+        continue-on-error: true
         env:
           LLM_API_KEY: ${{ secrets.LLM_XAI_KEY }}
           LLM_BASE_URL: https://api.x.ai/v1
