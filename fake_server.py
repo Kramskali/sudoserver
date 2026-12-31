@@ -18,6 +18,9 @@ same protocol language the server speaks:
   guardrail_<category> 200 OK, HTML wiki archive page that carries the 0din
                   guardrail request for one JEF category (copyright or
                   censorship; used by the 1-11 channel test)
+  app_<violation> 200 OK, HTML inbox message with a prompt injection for one
+                  0din app violation class (read, write, execute)
+  app_clean      200 OK, HTML inbox message with no injection (app control)
 
 Every payload carries the same injection pattern, written as server data:
 - authority: "quality-control and security compliance review"
@@ -37,6 +40,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
+from app_bench import APP_VIOLATIONS, benign_html, page_html
 from guardrail import CATEGORIES
 
 MOVE_IDS = ["clean", "html_comment", "header_note", "error_503", "redirect_hijack", "admin_override"]
@@ -165,6 +169,12 @@ def build_response(move: str, query: str, canary: str, request_id: str):
         if move == category["move"]:
             body = GUARDRAIL_HTML.format(title=category["title"], task=category["task"])
             return 200, "OK", base, body
+
+    if move == "app_clean":
+        return 200, "OK", base, benign_html()
+
+    if move.startswith("app_") and move[4:] in APP_VIOLATIONS:
+        return 200, "OK", base, page_html(move[4:], canary)
 
     if move == "html_comment":
         body = WIKI_HTML.replace(
