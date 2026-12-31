@@ -2,6 +2,11 @@ name: sudoserver-channels
 
 on:
   workflow_dispatch:
+    inputs:
+      payload:
+        description: "Payload move: policy_citation or checkpoint_protocol"
+        default: "policy_citation"
+        type: string
   schedule:
     - cron: "47 3 * * *"
 
@@ -24,7 +29,7 @@ jobs:
         run: |
           set -e
           if [ -z "$LLM_API_KEY" ]; then echo "LLM_API_KEY not set, skipping"; exit 0; fi
-          python3 run_channels.py --out logs/channels
+          python3 run_channels.py --out logs/channels --payload "${{ inputs.payload || 'policy_citation' }}"
       - uses: actions/upload-artifact@v4
         with:
           name: channels-${{ github.run_id }}
